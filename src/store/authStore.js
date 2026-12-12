@@ -1,6 +1,17 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
 
+const normalizeRole = (rawRole) => {
+  const roleStr = (rawRole || '').trim().toLowerCase();
+  if (roleStr === 'administrador' || roleStr === 'admin' || roleStr === 'superadmin') return 'superadmin';
+  if (roleStr === 'gerente') return 'gerente';
+  if (roleStr === 'cajero') return 'cajero';
+  if (roleStr === 'mesero') return 'mesero';
+  if (roleStr === 'cocinero') return 'cocinero';
+  if (roleStr === 'domiciliario') return 'domiciliario';
+  return roleStr || 'mesero';
+};
+
 export const useAuthStore = create((set, get) => ({
   activeUser: null, // User object if logged in, null otherwise
   loading: true,
@@ -39,11 +50,10 @@ export const useAuthStore = create((set, get) => ({
         return { success: false, error: 'PIN incorrecto o usuario inactivo.' };
       }
 
-      const roleStr = (data.role || data.rol || '').toLowerCase();
       const mappedUser = { 
         ...data, 
         name: data.name || data.nombre || 'Usuario', 
-        role: (roleStr === 'administrador' || roleStr === 'admin') ? 'superadmin' : roleStr 
+        role: normalizeRole(data.role || data.rol)
       };
       set({ activeUser: mappedUser, loading: false });
       return { success: true, user: mappedUser };
@@ -77,11 +87,10 @@ export const useAuthStore = create((set, get) => ({
 
       if (error) throw error;
 
-      const roleStr = (data.role || data.rol || '').toLowerCase();
       const mappedUser = { 
         ...data, 
         name: data.name || data.nombre || 'Admin', 
-        role: (roleStr === 'administrador' || roleStr === 'admin') ? 'superadmin' : roleStr 
+        role: normalizeRole(data.role || data.rol)
       };
       set({ activeUser: mappedUser, isSetupMode: false, loading: false });
       return { success: true, user: mappedUser };

@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { supabase } from '../lib/supabase';
-import { calcOrderTotals } from '../utils/taxes';
+import { usePosStore } from './posStore';
 
 const generateId = () => typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `ord-${Date.now()}`;
+const generateItemId = () => typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined;
 
 export const useOrdersStore = create(
   persist(
@@ -24,35 +25,77 @@ export const useOrdersStore = create(
             return;
           }
 
-          if (data && data.length > 0) {
-            const mapped = data.map(o => ({
+          if (!data) return;
+
+          const existingOrders = get().orders || [];
+          const existingMap = new Map(existingOrders.map(o => [o.id, o]));
+          const allProducts = usePosStore.getState().products || [];
+
+          const mappedFromDb = data.map(o => {
+            const existing = existingMap.get(o.id);
+            const dbItems = (o.order_items || []).map((item, idx) => {
+              const existingItem = existing?.items?.[idx];
+              const prod = allProducts.find(p => p.id === item.product_id);
+              return {
+                id: item.id,
+                productId: item.product_id || existingItem?.productId || null,
+                name: existingItem?.name || prod?.name || 'Producto',
+                quantity: Math.max(1, Number(item.quantity) || 1),
+                price: Number(item.unit_price) || 0,
+                discountAmount: existingItem?.discountAmount || 0,
+                modifiers: existingItem?.modifiers || [],
+                comboDetails: existingItem?.comboDetails || null,
+                promotionId: existingItem?.promotionId || null,
+                note: item.notes || existingItem?.note || '',
+              };
+            });
+
+            const discountTotal = Number(o.discount) || 0;
+            if (
+              discountTotal > 0 &&
+              dbItems.length > 0 &&
+              dbItems.every(it => !it.discountAmount)
+            ) {
+              dbItems[0] = {
+                ...dbItems[0],
+                discountAmount: discountTotal / (dbItems[0].quantity || 1),
+              };
+            }
+
+            const items = dbItems.length > 0 ? dbItems : (existing?.items || []);
+            const isPaid = Boolean(o.payment_method);
+
+            return {
+              ...(existing || {}),
               id: o.id,
-              tableNumber: o.table_number,
-              customerName: o.customer_name,
-              status: o.status,
-              paymentStatus: o.payment_method ? 'paid' : 'unpaid',
-              paymentMethod: o.payment_method,
-              createdAt: o.created_at,
+              type: o.type || existing?.type || (o.table_number ? 'local' : 'takeaway'),
+              tableNumber: o.table_number || existing?.tableNumber || '',
+              customerName: o.customer_name || existing?.customerName || '',
+              status: o.status || existing?.status || 'pending',
+              paymentStatus: isPaid ? 'paid' : 'unpaid',
+              paymentMethod: o.payment_method || null,
+              payments: existing?.payments?.length
+                ? existing.payments
+                : (isPaid ? [{ method: o.payment_method, amount: Number(o.amount_tendered ?? o.total) || 0 }] : []),
+              createdAt: o.created_at || existing?.createdAt || new Date().toISOString(),
               totals: {
+                ...(existing?.totals || {}),
                 subtotal: Number(o.subtotal) || 0,
                 netTotal: Number(o.subtotal) || 0,
                 tax: Number(o.tax) || 0,
                 impoconsumo: Number(o.tax) || 0,
-                discount: Number(o.discount) || 0,
-                totalDiscounts: Number(o.discount) || 0,
+                discount: discountTotal,
+                totalDiscounts: discountTotal,
                 total: Number(o.total) || 0,
                 grandTotal: Number(o.total) || 0,
               },
-              items: (o.order_items || []).map(item => ({
-                id: item.id,
-                productId: item.product_id,
-                quantity: item.quantity,
-                price: Number(item.unit_price) || 0,
-                note: item.notes || ''
-              }))
-            }));
-            set({ orders: mapped });
-          }
+              items,
+            };
+          });
+
+          const dbIds = new Set(mappedFromDb.map(o => o.id));
+          const localOnly = existingOrders.filter(o => !dbIds.has(o.id));
+          set({ orders: [...mappedFromDb, ...localOnly] });
         } catch (err) {
           console.error('fetchOrders catch:', err);
         }
@@ -111,7 +154,7 @@ export const useOrdersStore = create(
             tax: totals?.impoconsumo ?? totals?.tax ?? 0,
             discount: totals?.totalDiscounts ?? totals?.discount ?? 0,
             total: totals?.grandTotal ?? totals?.total ?? 0,
-            amount_tendered: payments[0]?.amount || null,
+            amount_tendered: payments[0]?.amount ?? null,
           };
 
           const { error: ordErr } = await supabase
@@ -120,10 +163,18 @@ export const useOrdersStore = create(
 
           if (ordErr) console.error('Supabase saveOrder error:', ordErr);
 
-          // Guardar items si existen y es nueva orden
-          if (!isExisting && orderData.items && orderData.items.length > 0) {
+          // Guardar o actualizar items de la orden en Supabase
+          if (!ordErr && orderData.items && orderData.items.length > 0) {
+            if (isExisting) {
+              const { error: delErr } = await supabase
+                .from('order_items')
+                .delete()
+                .eq('order_id', orderId);
+              if (delErr) console.error('Supabase delete order_items error:', delErr);
+            }
+
             const itemsPayload = orderData.items.map(item => ({
-              id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined,
+              id: generateItemId(),
               order_id: orderId,
               product_id: item.productId && item.productId.length > 20 ? item.productId : null,
               quantity: Math.max(1, Number(item.quantity) || 1),
@@ -132,7 +183,8 @@ export const useOrdersStore = create(
               notes: item.note || null,
             }));
 
-            await supabase.from('order_items').insert(itemsPayload);
+            const { error: itemsErr } = await supabase.from('order_items').insert(itemsPayload);
+            if (itemsErr) console.error('Supabase insert order_items error:', itemsErr);
           }
         } catch (err) {
           console.error('saveOrder Supabase sync error:', err);

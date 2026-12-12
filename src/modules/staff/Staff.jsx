@@ -16,11 +16,21 @@ export default function Staff() {
     fetchStaff();
   }, [fetchStaff]);
 
+  const normalizeFormRole = (rawRole) => {
+    const r = (rawRole || '').trim().toLowerCase();
+    if (r === 'admin' || r === 'administrador' || r === 'superadmin') return 'Administrador';
+    if (r === 'gerente') return 'Gerente';
+    if (r === 'cajero') return 'Cajero';
+    if (r === 'cocinero') return 'Cocinero';
+    if (r === 'domiciliario') return 'Domiciliario';
+    return 'Mesero';
+  };
+
   const openModal = (emp = null) => {
     setError('');
     if (emp) {
       setEditingStaff(emp.id);
-      setForm({ nombre: emp.nombre, rol: emp.rol, pin_code: emp.pin_code || '', is_active: emp.is_active });
+      setForm({ nombre: emp.nombre, rol: normalizeFormRole(emp.rol), pin_code: emp.pin_code || '', is_active: emp.is_active });
     } else {
       setEditingStaff(null);
       setForm({ nombre: '', rol: 'Mesero', pin_code: '', is_active: true });
@@ -140,6 +150,7 @@ export default function Staff() {
                   <label className="block text-sm font-bold mb-1">Rol / Cargo</label>
                   <select className="form-select w-full" value={form.rol} onChange={e => setForm({...form, rol: e.target.value})}>
                     <option value="Administrador">Administrador</option>
+                    <option value="Gerente">Gerente</option>
                     <option value="Cajero">Cajero</option>
                     <option value="Mesero">Mesero</option>
                     <option value="Cocinero">Cocinero</option>

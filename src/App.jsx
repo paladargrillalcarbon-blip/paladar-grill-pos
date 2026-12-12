@@ -1,7 +1,12 @@
+import { useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Sidebar from './layout/Sidebar.jsx';
 import Topbar  from './layout/Topbar.jsx';
 import { useAuthStore } from './store/authStore';
+import { usePosStore } from './store/posStore';
+import { useOrdersStore } from './store/ordersStore';
+import { useTableStore } from './store/tableStore';
+import { supabase } from './lib/supabase';
 import Login from './modules/auth/Login.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
@@ -23,6 +28,50 @@ import Loyalty    from './modules/loyalty/Loyalty.jsx';
 
 export default function App() {
   const { activeUser } = useAuthStore();
+
+  const activeUserId = activeUser?.id;
+
+  useEffect(() => {
+    if (!activeUserId) return;
+
+    const syncSharedData = async () => {
+      await Promise.all([
+        usePosStore.getState().fetchMenu(),
+        useTableStore.getState().fetchTables(),
+      ]);
+      await useOrdersStore.getState().fetchOrders();
+    };
+
+    syncSharedData();
+
+    const channel = supabase
+      .channel('paladar-orders-tables-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+        useOrdersStore.getState().fetchOrders();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, () => {
+        useOrdersStore.getState().fetchOrders();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tables' }, () => {
+        useTableStore.getState().fetchTables();
+      })
+      .subscribe();
+
+    const pollInterval = setInterval(() => {
+      useOrdersStore.getState().fetchOrders();
+    }, 8000);
+
+    const handleWindowFocus = () => {
+      useOrdersStore.getState().fetchOrders();
+    };
+    window.addEventListener('focus', handleWindowFocus);
+
+    return () => {
+      supabase.removeChannel(channel);
+      clearInterval(pollInterval);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [activeUserId]);
 
   if (!activeUser) {
     return <Login />;

@@ -16,6 +16,12 @@ export const ROLES = {
     icon: '🛡️',
     description: 'Acceso completo excepto gestión de usuarios y configuración del sistema.',
   },
+  gerente: {
+    label: 'Gerente',
+    color: '#8b5cf6',
+    icon: '💼',
+    description: 'Gestión operativa del restaurante, pedidos activos, caja, facturación y reportes.',
+  },
   cajero: {
     label: 'Cajero',
     color: '#3b82f6',
@@ -26,7 +32,13 @@ export const ROLES = {
     label: 'Mesero',
     color: '#22c55e',
     icon: '🍽️',
-    description: 'Solo puede tomar pedidos y ver el estado de las órdenes de su turno.',
+    description: 'Puede tomar pedidos, enviarlos a cocina y ver las órdenes activas.',
+  },
+  cocinero: {
+    label: 'Cocinero',
+    color: '#f97316',
+    icon: '👨‍🍳',
+    description: 'Acceso a la vista de cocina (KDS) para gestionar la preparación de pedidos.',
   },
 };
 
@@ -34,45 +46,57 @@ export const ROLES = {
 export const ROLE_ROUTES = {
   superadmin: 'all', // todas las rutas
   admin:      ['/', '/pos', '/orders', '/inventory', '/menu', '/recipes', '/promotions', '/staff', '/finance', '/suppliers', '/purchases', '/loyalty'],
+  gerente:    ['/', '/pos', '/orders', '/inventory', '/menu', '/recipes', '/promotions', '/staff', '/finance', '/suppliers', '/purchases', '/loyalty'],
   cajero:     ['/', '/pos', '/orders', '/loyalty'],
   mesero:     ['/pos', '/orders'],
+  cocinero:   ['/orders'],
 };
 
 // Permisos granulares (acciones específicas)
 export const PERMISSIONS = {
   // Fidelización
-  manageLoyalty:      ['superadmin', 'admin', 'cajero'],
+  manageLoyalty:      ['superadmin', 'admin', 'gerente', 'cajero'],
 
   // Caja
-  openCloseRegister:  ['superadmin', 'admin', 'cajero'],
-  processPayment:     ['superadmin', 'admin', 'cajero'],
-  applyDiscount:      ['superadmin', 'admin', 'cajero'],
+  openCloseRegister:  ['superadmin', 'admin', 'gerente', 'cajero'],
+  processPayment:     ['superadmin', 'admin', 'gerente', 'cajero'],
+  applyDiscount:      ['superadmin', 'admin', 'gerente', 'cajero'],
 
   // Pedidos
-  createOrder:        ['superadmin', 'admin', 'cajero', 'mesero'],
-  cancelOrder:        ['superadmin', 'admin', 'cajero'],
+  createOrder:        ['superadmin', 'admin', 'gerente', 'cajero', 'mesero'],
+  cancelOrder:        ['superadmin', 'admin', 'gerente', 'cajero'],
 
   // Menú & Inventario
-  editMenu:           ['superadmin', 'admin'],
-  editInventory:      ['superadmin', 'admin'],
-  editRecipes:        ['superadmin', 'admin'],
-  editPromotions:     ['superadmin', 'admin'],
+  editMenu:           ['superadmin', 'admin', 'gerente'],
+  editInventory:      ['superadmin', 'admin', 'gerente'],
+  editRecipes:        ['superadmin', 'admin', 'gerente'],
+  editPromotions:     ['superadmin', 'admin', 'gerente'],
 
   // Finanzas
-  viewFinance:        ['superadmin', 'admin'],
-  exportReports:      ['superadmin', 'admin'],
+  viewFinance:        ['superadmin', 'admin', 'gerente'],
+  exportReports:      ['superadmin', 'admin', 'gerente'],
 
   // Personal
-  viewStaff:          ['superadmin', 'admin'],
-  editStaff:          ['superadmin', 'admin'],
+  viewStaff:          ['superadmin', 'admin', 'gerente'],
+  editStaff:          ['superadmin', 'admin', 'gerente'],
 
   // Proveedores
-  viewSuppliers:      ['superadmin', 'admin'],
-  editSuppliers:      ['superadmin', 'admin'],
+  viewSuppliers:      ['superadmin', 'admin', 'gerente'],
+  editSuppliers:      ['superadmin', 'admin', 'gerente'],
 
   // Sistema
   manageUsers:        ['superadmin'],
   accessSettings:     ['superadmin'],
+};
+
+/**
+ * Ruta inicial recomendada según el rol
+ */
+export const getDefaultRouteForRole = (role) => {
+  const allowed = ROLE_ROUTES[role];
+  if (allowed === 'all') return '/';
+  if (Array.isArray(allowed) && allowed.length > 0) return allowed[0];
+  return '/pos';
 };
 
 /**

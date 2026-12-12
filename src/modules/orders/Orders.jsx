@@ -1,15 +1,50 @@
-import { useState, useMemo } from 'react';
-import { CheckCircle, Clock, ChefHat, Truck, Printer, Eye, AlertCircle, Utensils } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle, Clock, ChefHat, Printer, DollarSign, RefreshCw } from 'lucide-react';
 import { useOrdersStore } from '../../store/ordersStore';
 import { usePosStore } from '../../store/posStore';
+import { useTableStore } from '../../store/tableStore';
+import { useAuthStore } from '../../store/authStore';
+import { hasPermission } from '../../utils/permissions';
 import { formatCOP } from '../../utils/currency';
 import { format } from 'date-fns';
 import ComandaModal from '../pos/ComandaModal.jsx';
 
 export default function Orders() {
+  const navigate = useNavigate();
   const orders = useOrdersStore((s) => s.orders);
   const updateStatus = useOrdersStore((s) => s.updateStatus);
-  const { products, modifiers } = usePosStore();
+  const fetchOrders = useOrdersStore((s) => s.fetchOrders);
+  const { products, modifiers, loadOrder } = usePosStore();
+  const { tables, fetchTables } = useTableStore();
+  const activeUser = useAuthStore((s) => s.activeUser);
+  const canProcessPayment = hasPermission(activeUser?.role, 'processPayment');
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    fetchOrders();
+    fetchTables();
+  }, [fetchOrders, fetchTables]);
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    await fetchOrders();
+    setRefreshing(false);
+  };
+
+  const getTableLabel = (tableNumber) => {
+    if (!tableNumber) return 'Mesa S/N';
+    const found = tables.find(
+      t => String(t.id) === String(tableNumber) || String(t.name) === String(tableNumber)
+    );
+    if (found) return found.name;
+    return String(tableNumber).toLowerCase().startsWith('mesa') ? tableNumber : `Mesa ${tableNumber}`;
+  };
+
+  const handleBillOrder = (order) => {
+    loadOrder(order);
+    navigate('/pos?pay=1');
+  };
   
   const activeOrders = useMemo(() => {
     return orders.filter(o => !['delivered', 'cancelled'].includes(o.status));
@@ -35,6 +70,14 @@ export default function Orders() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+          <button
+            className="btn btn-ghost"
+            onClick={handleManualRefresh}
+            disabled={refreshing}
+            title="Sincronizar pedidos con el servidor"
+          >
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} /> Actualizar
+          </button>
           <button 
             className={`btn ${view === 'kds' ? 'btn-primary' : 'btn-ghost'}`} 
             onClick={() => setView('kds')}
@@ -79,7 +122,7 @@ export default function Orders() {
                         <div>
                           <div className="font-extrabold text-base flex items-center gap-2">
                             {order.type === 'local' ? (
-                              <span className="text-accent">🪑 Mesa {order.tableNumber || 'S/N'}</span>
+                              <span className="text-accent">🪑 {getTableLabel(order.tableNumber)}</span>
                             ) : order.type === 'takeaway' ? (
                               <span className="text-amber-400">📦 Para Llevar</span>
                             ) : order.type === 'own' ? (
@@ -101,6 +144,9 @@ export default function Orders() {
                         </div>
 
                         <div className="flex flex-col items-end gap-1">
+                          <span className={`badge text-xs font-bold ${order.paymentStatus === 'paid' ? 'badge-success' : 'badge-warning'}`}>
+                            {order.paymentStatus === 'paid' ? '✅ Pagado' : '💳 Sin pagar'}
+                          </span>
                           <span className="badge badge-ghost text-xs font-mono">
                             #{order.id?.slice(-5) || '00000'}
                           </span>
@@ -120,7 +166,7 @@ export default function Orders() {
                           >
                             <div className="flex justify-between items-baseline">
                               <span className="font-extrabold text-sm text-primary">
-                                <span className="text-accent mr-1">[{item.quantity}x]</span> {item.name}
+                                <span className="text-accent mr-1">[{item.quantity}x]</span> {item.name && item.name !== 'Producto' ? item.name : (products.find(p => p.id === item.productId)?.name || 'Producto')}
                               </span>
                               {item.comboDetails && (
                                 <span className="badge badge-warning text-xs font-bold px-1.5 py-0.5">
@@ -162,40 +208,59 @@ export default function Orders() {
                         ))}
                       </div>
 
-                      {/* Botones de acción para el Cocinero */}
-                      <div className="flex gap-2 mt-auto pt-2 border-t border-light">
-                        <button 
-                          className="btn btn-sm btn-ghost btn-icon" 
-                          onClick={() => setPrintingOrder(order)}
-                          title="Imprimir comanda de papel"
-                        >
-                          <Printer size={15} />
-                        </button>
+                      {/* Total y botones de acción */}
+                      <div className="mt-auto pt-2 border-t border-light flex flex-col gap-2">
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-muted">Total pedido:</span>
+                          <span className="font-extrabold text-accent">
+                            {formatCOP(order.totals?.grandTotal || order.totals?.total || 0)}
+                          </span>
+                        </div>
 
-                        {status === 'pending' && (
+                        <div className="flex gap-2">
                           <button 
-                            className="btn btn-sm btn-primary flex-1 font-bold" 
-                            onClick={() => handleStatusChange(order.id, 'preparing')}
+                            className="btn btn-sm btn-ghost btn-icon" 
+                            onClick={() => setPrintingOrder(order)}
+                            title="Imprimir comanda de papel"
                           >
-                            🧑‍🍳 A Preparar
+                            <Printer size={15} />
                           </button>
-                        )}
-                        {status === 'preparing' && (
-                          <button 
-                            className="btn btn-sm btn-success flex-1 font-bold" 
-                            onClick={() => handleStatusChange(order.id, 'ready')}
-                          >
-                            ✅ Marcar Listo
-                          </button>
-                        )}
-                        {status === 'ready' && (
-                          <button 
-                            className="btn btn-sm btn-ghost flex-1 font-bold border border-success text-success" 
-                            onClick={() => handleStatusChange(order.id, 'delivered')}
-                          >
-                            📦 Entregado
-                          </button>
-                        )}
+
+                          {status === 'pending' && (
+                            <button 
+                              className="btn btn-sm btn-primary flex-1 font-bold" 
+                              onClick={() => handleStatusChange(order.id, 'preparing')}
+                            >
+                              🧑‍🍳 A Preparar
+                            </button>
+                          )}
+                          {status === 'preparing' && (
+                            <button 
+                              className="btn btn-sm btn-success flex-1 font-bold" 
+                              onClick={() => handleStatusChange(order.id, 'ready')}
+                            >
+                              ✅ Marcar Listo
+                            </button>
+                          )}
+                          {status === 'ready' && (
+                            <button 
+                              className="btn btn-sm btn-ghost flex-1 font-bold border border-success text-success" 
+                              onClick={() => handleStatusChange(order.id, 'delivered')}
+                            >
+                              📦 Entregado
+                            </button>
+                          )}
+
+                          {canProcessPayment && order.paymentStatus !== 'paid' && (
+                            <button
+                              className="btn btn-sm btn-secondary font-bold"
+                              onClick={() => handleBillOrder(order)}
+                              title="Ir a facturar / cobrar este pedido"
+                            >
+                              <DollarSign size={14} /> Cobrar
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -241,34 +306,50 @@ export default function Orders() {
                       </span>
                     </td>
                     <td className="font-semibold">
-                      {order.type === 'local' ? `Mesa ${order.tableNumber || '-'}` : order.customerName || '-'}
+                      {order.type === 'local' ? getTableLabel(order.tableNumber) : order.customerName || '-'}
                     </td>
                     <td className="text-xs">
-                      {order.items?.map(i => `${i.quantity}x ${i.name}`).join(', ') || '-'}
+                      {order.items?.map(i => `${i.quantity}x ${i.name && i.name !== 'Producto' ? i.name : (products.find(p => p.id === i.productId)?.name || 'Producto')}`).join(', ') || '-'}
                     </td>
                     <td className="font-bold text-accent">
                       {formatCOP(order.totals?.grandTotal || order.totals?.total || 0)}
                     </td>
                     <td>
-                      <span className={`badge ${
-                        order.status === 'delivered' ? 'badge-success' :
-                        order.status === 'cancelled' ? 'badge-danger' :
-                        order.status === 'ready' ? 'badge-warning' : 'badge-secondary'
-                      }`}>
-                        {order.status === 'delivered' ? 'Entregado' : 
-                         order.status === 'ready' ? 'Listo' :
-                         order.status === 'preparing' ? 'Preparando' :
-                         order.status === 'cancelled' ? 'Cancelado' : 'Pendiente'}
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className={`badge ${
+                          order.status === 'delivered' ? 'badge-success' :
+                          order.status === 'cancelled' ? 'badge-danger' :
+                          order.status === 'ready' ? 'badge-warning' : 'badge-secondary'
+                        }`}>
+                          {order.status === 'delivered' ? 'Entregado' : 
+                           order.status === 'ready' ? 'Listo' :
+                           order.status === 'preparing' ? 'Preparando' :
+                           order.status === 'cancelled' ? 'Cancelado' : 'Pendiente'}
+                        </span>
+                        <span className={`badge text-xs ${order.paymentStatus === 'paid' ? 'badge-success' : 'badge-warning'}`}>
+                          {order.paymentStatus === 'paid' ? 'Pagado' : 'Sin pagar'}
+                        </span>
+                      </div>
                     </td>
                     <td>
-                      <button 
-                        className="btn btn-sm btn-ghost btn-icon" 
-                        onClick={() => setPrintingOrder(order)} 
-                        title="Ver e Imprimir Comanda"
-                      >
-                        <Printer size={14} />
-                      </button>
+                      <div className="flex gap-1 items-center">
+                        <button 
+                          className="btn btn-sm btn-ghost btn-icon" 
+                          onClick={() => setPrintingOrder(order)} 
+                          title="Ver e Imprimir Comanda"
+                        >
+                          <Printer size={14} />
+                        </button>
+                        {canProcessPayment && order.paymentStatus !== 'paid' && order.status !== 'cancelled' && (
+                          <button
+                            className="btn btn-xs btn-primary"
+                            onClick={() => handleBillOrder(order)}
+                            title="Cobrar / Facturar pedido"
+                          >
+                            <DollarSign size={12} /> Cobrar
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

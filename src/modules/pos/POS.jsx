@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ShoppingCart, Plus, Minus, Trash2, X, ChevronRight, Tag, Save, Coffee, Search, UserPlus, Printer } from 'lucide-react';
 import TableMap                from './TableMap.jsx';
 import { usePosStore }        from '../../store/posStore';
@@ -6,6 +7,8 @@ import { useOrdersStore }     from '../../store/ordersStore';
 import { useInventoryStore }  from '../../store/inventoryStore';
 import { useLoyaltyStore }    from '../../store/loyaltyStore';
 import { useTableStore }      from '../../store/tableStore';
+import { useAuthStore }       from '../../store/authStore';
+import { hasPermission }      from '../../utils/permissions';
 import { formatCOP }          from '../../utils/currency';
 import { calcOrderTotals }    from '../../utils/taxes';
 import { isPromotionActive }  from '../../utils/promotions';
@@ -39,12 +42,18 @@ export default function POS() {
   
   const orders        = useOrdersStore((s) => s.orders);
   const saveOrder     = useOrdersStore((s) => s.saveOrder);
+  const fetchOrders   = useOrdersStore((s) => s.fetchOrders);
+  const activeUser    = useAuthStore((s) => s.activeUser);
+  const canProcessPayment    = hasPermission(activeUser?.role, 'processPayment');
+  const canOpenCloseRegister = hasPermission(activeUser?.role, 'openCloseRegister');
+  const [searchParams, setSearchParams] = useSearchParams();
   
   const consumeForOrder = useInventoryStore((s) => s.consumeForOrder);
   
   useEffect(() => {
     if (fetchMenu) fetchMenu();
-  }, [fetchMenu]);
+    if (fetchOrders) fetchOrders();
+  }, [fetchMenu, fetchOrders]);
 
   const activePromos = useMemo(() => {
     return promotions.filter(isPromotionActive);
@@ -63,8 +72,21 @@ export default function POS() {
     }
   }, [categories, activeCategory]);
   
-  const { tables } = useTableStore();
+  const { tables, fetchTables } = useTableStore();
   const [showPayment,    setShowPayment]    = useState(false);
+
+  useEffect(() => {
+    if (fetchTables) fetchTables();
+  }, [fetchTables]);
+
+  useEffect(() => {
+    if (searchParams.get('pay') === '1' && currentOrder.items.length > 0 && canProcessPayment) {
+      setShowPayment(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('pay');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, currentOrder.items.length, canProcessPayment, setSearchParams]);
   const [showTip,        setShowTip]        = useState(false);
   const [showSplit,      setShowSplit]       = useState(false);
   const [showCashClose,  setShowCashClose]  = useState(false);
@@ -169,20 +191,27 @@ export default function POS() {
     return true;
   };
 
-  const handleSaveToKitchen = () => {
+  const handleSaveToKitchen = async () => {
     if (!validateOrderDestination()) return;
-    const saved = saveOrder(currentOrder, totals, []);
-    consumeForOrder(saved.id, currentOrder.items, products, activePromos);
-    alert(`✅ Pedido guardado y enviado a Cocina (${currentOrder.type === 'local' ? `Mesa ${currentOrder.tableNumber}` : currentOrder.type})`);
+    const saved = await saveOrder(currentOrder, totals, []);
+    if (!currentOrder.id && saved?.id) {
+      consumeForOrder(saved.id, currentOrder.items, products, activePromos);
+    }
+    alert(`✅ Pedido guardado y enviado a Cocina (${currentOrder.type === 'local' ? `Mesa ${tables.find(t => String(t.id) === String(currentOrder.tableNumber))?.name || currentOrder.tableNumber}` : currentOrder.type})`);
     clearOrder();
   };
 
   const handleOpenPayment = () => {
+    if (!canProcessPayment) {
+      alert('⚠️ Solo Cajero, Gerente o Administrador pueden facturar pedidos.');
+      return;
+    }
     if (!validateOrderDestination()) return;
     setShowPayment(true);
   };
 
-  const handleConfirmPayment = (payments, selectedCustId = null) => {
+  const handleConfirmPayment = async (payments, selectedCustId = null) => {
+    if (!canProcessPayment) return;
     if (!validateOrderDestination()) return;
     
     const activeCustomerId = selectedCustId !== null ? selectedCustId : currentOrder.customerId;
@@ -194,8 +223,8 @@ export default function POS() {
       customerName: finalCustomer?.name || currentOrder.customerName || (currentOrder.type === 'local' ? `Mesa ${currentOrder.tableNumber}` : '')
     };
 
-    const saved = saveOrder(orderToSave, totals, payments);
-    const orderId = saved.id || Date.now().toString();
+    const saved = await saveOrder(orderToSave, totals, payments);
+    const orderId = saved?.id || Date.now().toString();
     if (!currentOrder.id) {
        consumeForOrder(orderId, currentOrder.items, products, activePromos);
     }
@@ -265,26 +294,32 @@ export default function POS() {
             </button>
             <button 
               className={`btn ${viewMode === 'tables' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setViewMode('tables')}
+              onClick={() => {
+                setViewMode('tables');
+                if (fetchOrders) fetchOrders();
+              }}
             >
               <Coffee size={18}/> Órdenes Activas ({activeUnpaidOrders.length})
             </button>
           </div>
 
-          {/* Botón Abrir / Cerrar Caja — Siempre visible */}
-          <button
-            className={`btn ${cashSession ? 'btn-danger' : 'btn-secondary'}`}
-            onClick={() => setShowCashClose(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
-          >
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: cashSession ? '#22c55e' : '#ef4444', display: 'inline-block' }} />
-            {cashSession ? '🔓 Caja Abierta — Cerrar' : '🔒 Caja Cerrada — Abrir'}
-          </button>
+          {/* Botón Abrir / Cerrar Caja — Visible para roles con permiso */}
+          {canOpenCloseRegister && (
+            <button
+              className={`btn ${cashSession ? 'btn-danger' : 'btn-secondary'}`}
+              onClick={() => setShowCashClose(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: cashSession ? '#22c55e' : '#ef4444', display: 'inline-block' }} />
+              {cashSession ? '🔓 Caja Abierta — Cerrar' : '🔒 Caja Cerrada — Abrir'}
+            </button>
+          )}
         </div>
 
         {viewMode === 'tables' ? (
            <TableMap
              activeUnpaidOrders={activeUnpaidOrders}
+             canPay={canProcessPayment}
              onLoadOrder={handleLoadOrder}
              onOpenTable={(tableId) => {
                clearOrder();
@@ -293,6 +328,7 @@ export default function POS() {
                setViewMode('menu');
              }}
              onPayOrder={(order) => {
+               if (!canProcessPayment) return;
                loadOrder(order);
                setShowPayment(true);
              }}
@@ -495,9 +531,11 @@ export default function POS() {
             )}
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-            <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setShowCashClose(true)} title="Cierre de caja">
-              💰
-            </button>
+            {canOpenCloseRegister && (
+              <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setShowCashClose(true)} title="Cierre de caja">
+                💰
+              </button>
+            )}
             {currentOrder.items.length > 0 && (
               <button className="btn btn-sm btn-danger btn-icon" onClick={clearOrder} title="Limpiar pedido">
                 <Trash2 size={14} />
@@ -747,22 +785,24 @@ export default function POS() {
             
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
               <button
-                className="btn btn-secondary"
+                className={canProcessPayment ? 'btn btn-secondary' : 'btn btn-primary'}
                 style={{ flex: 1, display: 'flex', gap: 6, justifyContent: 'center' }}
                 onClick={handleSaveToKitchen}
                 disabled={!canCheckout}
                 title="Guardar en mesa y mandar a cocina sin cobrar"
               >
-                <Save size={16} /> Guardar
+                <Save size={16} /> {canProcessPayment ? 'Guardar' : 'Enviar a Cocina'}
               </button>
-              <button
-                className="btn btn-primary"
-                style={{ flex: 1, display: 'flex', gap: 6, justifyContent: 'center' }}
-                onClick={handleOpenPayment}
-                disabled={!canCheckout}
-              >
-                Cobrar <ChevronRight size={16} />
-              </button>
+              {canProcessPayment && (
+                <button
+                  className="btn btn-primary"
+                  style={{ flex: 1, display: 'flex', gap: 6, justifyContent: 'center' }}
+                  onClick={handleOpenPayment}
+                  disabled={!canCheckout}
+                >
+                  Cobrar <ChevronRight size={16} />
+                </button>
+              )}
             </div>
           </div>
         )}

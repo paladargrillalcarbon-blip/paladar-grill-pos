@@ -4,10 +4,12 @@ import { format } from 'date-fns';
 import { formatCOP } from '../../utils/currency';
 import { usePosStore } from '../../store/posStore';
 import { useLoyaltyStore } from '../../store/loyaltyStore';
+import { useTableStore } from '../../store/tableStore';
 
 export default function ReceiptModal({ completedData, onClose }) {
   const { products, modifiers, config } = usePosStore();
   const { customers } = useLoyaltyStore();
+  const tables = useTableStore((s) => s.tables);
   const printRef = useRef(null);
 
   const { order, totals, payments, pointsEarned, change } = completedData;
@@ -145,7 +147,7 @@ export default function ReceiptModal({ completedData, onClose }) {
             <div style={{ marginBottom: 8, fontSize: 12 }}>
               <div>
                 <strong>Destino:</strong>{' '}
-                {order.type === 'local'     ? `Mesa ${order.tableNumber || 'S/N'}` :
+                {order.type === 'local'     ? (tables.find(t => String(t.id) === String(order.tableNumber) || String(t.name) === String(order.tableNumber))?.name || `Mesa ${order.tableNumber || 'S/N'}`) :
                  order.type === 'takeaway'  ? 'Para Llevar' :
                  order.type === 'own'       ? 'Domicilio Propio' :
                  (order.type || '').toUpperCase()}

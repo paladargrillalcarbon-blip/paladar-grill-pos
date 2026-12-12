@@ -16,6 +16,22 @@ const SHAPES = [
   { id: 'round',  label: 'Redonda'  },
 ];
 
+const ORDER_STATUS_BADGE = {
+  pending:   { label: '⏳ Pendiente',      color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)' },
+  preparing: { label: '👨‍🍳 En Preparación', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.15)' },
+  ready:     { label: '✅ Listo',          color: '#22c55e', bg: 'rgba(34, 197, 94, 0.15)' },
+  delivered: { label: '📦 Entregado',      color: '#10b981', bg: 'rgba(16, 185, 129, 0.15)' },
+};
+
+const isOrderForTable = (order, table) => {
+  const isLocal = order.type === 'local' || (!order.type && !!order.tableNumber);
+  if (!isLocal || !order.tableNumber) return false;
+  return (
+    String(order.tableNumber) === String(table.id) ||
+    String(order.tableNumber) === String(table.name)
+  );
+};
+
 /**
  * TableMap - Visual grid of the restaurant tables.
  *
@@ -24,8 +40,9 @@ const SHAPES = [
  *   onLoadOrder        - (order) => void  — load order into POS for editing
  *   onOpenTable        - (tableId) => void — start a new order for that table
  *   onPayOrder         - (order) => void  — open payment modal for order
+ *   canPay             - boolean — whether current user can process payments
  */
-export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable, onPayOrder }) {
+export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable, onPayOrder, canPay = true }) {
   const { tables, addTable, updateTable, deleteTable } = useTableStore();
 
   const [selectedZone, setSelectedZone] = useState('all');
@@ -38,7 +55,7 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
   // --- Estadísticas ---
   const occupiedCount = useMemo(() => {
     return tables.filter(t =>
-      activeUnpaidOrders.some(o => o.type === 'local' && Number(o.tableNumber) === t.id)
+      activeUnpaidOrders.some(o => isOrderForTable(o, t))
     ).length;
   }, [activeUnpaidOrders, tables]);
 
@@ -82,7 +99,8 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
   };
 
   const handleDeleteTable = (id) => {
-    const hasOrder = activeUnpaidOrders.some(o => o.type === 'local' && Number(o.tableNumber) === id);
+    const targetTable = tables.find(t => String(t.id) === String(id));
+    const hasOrder = targetTable && activeUnpaidOrders.some(o => isOrderForTable(o, targetTable));
     if (hasOrder) {
       alert('No puedes eliminar una mesa que tiene un pedido activo. Cobra o cancela el pedido primero.');
       return;
@@ -177,10 +195,9 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
         gap: 'var(--space-4)',
       }}>
         {filteredTables.map(t => {
-          const order = activeUnpaidOrders.find(
-            o => o.type === 'local' && Number(o.tableNumber) === t.id
-          );
+          const order = activeUnpaidOrders.find(o => isOrderForTable(o, t));
           const isOccupied = !!order;
+          const statusMeta = order ? (ORDER_STATUS_BADGE[order.status] || ORDER_STATUS_BADGE.pending) : null;
           const occupiedBg = 'rgba(239, 68, 68, 0.08)';
           const freeBg     = 'rgba(34, 197, 94, 0.08)';
 
@@ -245,6 +262,18 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
               {isOccupied ? (
                 <>
                   <div style={{ color: '#ef4444', fontWeight: 700, fontSize: '0.8rem' }}>OCUPADA</div>
+                  {statusMeta && (
+                    <span style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      color: statusMeta.color,
+                      background: statusMeta.bg,
+                    }}>
+                      {statusMeta.label}
+                    </span>
+                  )}
                   <div style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '1rem' }}>
                     {formatCOP(order.totals?.grandTotal || 0)}
                   </div>
@@ -256,7 +285,7 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
                   </div>
 
                   {/* Barra de Acciones Rápidas */}
-                  <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
+                  <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
                     <button
                       className="btn btn-sm btn-ghost btn-icon"
                       style={{ padding: 4, color: 'var(--text-primary)' }}
@@ -265,14 +294,16 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
                     >
                       <Edit3 size={14} />
                     </button>
-                    <button
-                      className="btn btn-sm btn-ghost btn-icon"
-                      style={{ padding: 4, color: '#f59e0b' }}
-                      title="Cobrar pedido"
-                      onClick={() => onPayOrder(order)}
-                    >
-                      <DollarSign size={14} />
-                    </button>
+                    {canPay && (
+                      <button
+                        className="btn btn-sm btn-ghost btn-icon"
+                        style={{ padding: 4, color: '#f59e0b' }}
+                        title="Cobrar / Facturar pedido"
+                        onClick={() => onPayOrder(order)}
+                      >
+                        <DollarSign size={14} />
+                      </button>
+                    )}
                   </div>
                 </>
               ) : (
@@ -325,17 +356,31 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
             <MapPin size={18} /> Pedidos para Llevar y Domicilios Activos
           </h4>
           <div className="grid-3">
-            {activeUnpaidOrders.filter(o => o.type !== 'local').map(order => (
+            {activeUnpaidOrders.filter(o => o.type !== 'local').map(order => {
+              const statusMeta = ORDER_STATUS_BADGE[order.status] || ORDER_STATUS_BADGE.pending;
+              return (
               <div
                 key={order.id}
                 className="card p-3 hover:border-accent transition"
                 style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <span className="font-bold" style={{ textTransform: 'capitalize' }}>
                     {order.type === 'own' ? 'Domicilio Propio' : order.type}
                   </span>
-                  <span className="badge badge-warning">Sin Pagar</span>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                    <span style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '2px 6px',
+                      borderRadius: 999,
+                      color: statusMeta.color,
+                      background: statusMeta.bg,
+                    }}>
+                      {statusMeta.label}
+                    </span>
+                    <span className="badge badge-warning">Sin Pagar</span>
+                  </div>
                 </div>
                 {order.customerName && (
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
@@ -356,16 +401,19 @@ export default function TableMap({ activeUnpaidOrders, onLoadOrder, onOpenTable,
                     >
                       <Edit3 size={12} /> Editar
                     </button>
-                    <button
-                      className="btn btn-xs btn-primary"
-                      onClick={() => onPayOrder(order)}
-                    >
-                      <DollarSign size={12} /> Cobrar
-                    </button>
+                    {canPay && (
+                      <button
+                        className="btn btn-xs btn-primary"
+                        onClick={() => onPayOrder(order)}
+                      >
+                        <DollarSign size={12} /> Cobrar
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

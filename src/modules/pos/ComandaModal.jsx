@@ -3,9 +3,14 @@ import { X, Printer, CheckCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { formatCOP } from '../../utils/currency';
 import { usePosStore } from '../../store/posStore';
+import { useTableStore } from '../../store/tableStore';
 
 export default function ComandaModal({ order, totals, onClose }) {
   const { products, modifiers, config } = usePosStore();
+  const tables = useTableStore((s) => s.tables);
+  const tableLabel = order.tableNumber
+    ? (tables.find(t => String(t.id) === String(order.tableNumber) || String(t.name) === String(order.tableNumber))?.name || `Mesa ${order.tableNumber}`)
+    : 'Mesa S/N';
   const printRef = useRef(null);
 
   const handlePrint = () => {
@@ -61,7 +66,7 @@ export default function ComandaModal({ order, totals, onClose }) {
             {/* Info Destino */}
             <div style={{ borderBottom: '1px dashed #000', paddingBottom: '6px', marginBottom: '8px', fontSize: '13px' }}>
               <div style={{ fontWeight: '800', fontSize: '15px' }}>
-                {order.type === 'local' ? `🪑 MESA: ${order.tableNumber || 'S/N'}` :
+                {order.type === 'local' ? `🪑 ${tableLabel}` :
                  order.type === 'takeaway' ? `📦 PARA LLEVAR: ${order.customerName || 'Cliente'}` :
                  order.type === 'own' ? `🛵 DOMICILIO PROPIO: ${order.customerName || ''}` :
                  `📱 ${order.type?.toUpperCase()}: ${order.customerName || order.platformOrderId || ''}`}

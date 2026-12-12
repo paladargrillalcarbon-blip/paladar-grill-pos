@@ -1,11 +1,12 @@
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
-import { canAccessRoute } from '../utils/permissions';
+import { canAccessRoute, getDefaultRouteForRole } from '../utils/permissions';
 import { ShieldAlert } from 'lucide-react';
 
 export default function ProtectedRoute({ children }) {
   const { activeUser } = useAuthStore();
   const location = useLocation();
+  const navigate = useNavigate();
 
   if (!activeUser) {
     // Si no está logueado, se maneja a nivel de App (mostrando el Login general)
@@ -16,6 +17,11 @@ export default function ProtectedRoute({ children }) {
   const hasAccess = canAccessRoute(activeUser.role, location.pathname);
 
   if (!hasAccess) {
+    const defaultRoute = getDefaultRouteForRole(activeUser.role);
+    if (location.pathname === '/' && defaultRoute !== '/') {
+      return <Navigate to={defaultRoute} replace />;
+    }
+
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
         <ShieldAlert size={64} className="text-danger mb-4 opacity-50" />
@@ -25,9 +31,9 @@ export default function ProtectedRoute({ children }) {
         </p>
         <button 
           className="btn btn-primary mt-6"
-          onClick={() => window.history.back()}
+          onClick={() => navigate(defaultRoute, { replace: true })}
         >
-          Regresar
+          Ir a mi panel principal
         </button>
       </div>
     );
