@@ -35,9 +35,13 @@ export const useOrdersStore = create(
               createdAt: o.created_at,
               totals: {
                 subtotal: Number(o.subtotal) || 0,
+                netTotal: Number(o.subtotal) || 0,
                 tax: Number(o.tax) || 0,
+                impoconsumo: Number(o.tax) || 0,
                 discount: Number(o.discount) || 0,
+                totalDiscounts: Number(o.discount) || 0,
                 total: Number(o.total) || 0,
+                grandTotal: Number(o.total) || 0,
               },
               items: (o.order_items || []).map(item => ({
                 id: item.id,
@@ -103,10 +107,10 @@ export const useOrdersStore = create(
             customer_name: orderData.customerName || null,
             status: savedOrder.status || 'pending',
             payment_method: payments[0]?.method || null,
-            subtotal: totals?.subtotal || 0,
-            tax: totals?.tax || 0,
-            discount: totals?.discount || 0,
-            total: totals?.total || totals?.grandTotal || 0,
+            subtotal: totals?.netTotal ?? totals?.subtotal ?? 0,
+            tax: totals?.impoconsumo ?? totals?.tax ?? 0,
+            discount: totals?.totalDiscounts ?? totals?.discount ?? 0,
+            total: totals?.grandTotal ?? totals?.total ?? 0,
             amount_tendered: payments[0]?.amount || null,
           };
 

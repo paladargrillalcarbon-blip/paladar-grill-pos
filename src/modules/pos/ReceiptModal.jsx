@@ -206,14 +206,17 @@ export default function ReceiptModal({ completedData, onClose }) {
 
             {/* ── TOTALES ── */}
             <div style={{ marginBottom: 8, fontSize: 12 }}>
-              <Line label="Subtotal Neto:" value={formatCOP(totals?.netTotal || 0)} />
+              {totals?.totalDiscounts > 0 && (
+                <>
+                  <Line label="Subtotal Productos:" value={formatCOP(totals.grossTotal || 0)} />
+                  <Line label="Descuentos:" value={`-${formatCOP(totals.totalDiscounts)}`} color="#dc2626" />
+                </>
+              )}
+              <Line label="Subtotal Neto (sin imp.):" value={formatCOP(totals?.netTotal || 0)} />
               <Line
-                label={`${taxName} (${taxPct}%):`}
+                label={`${taxName} (${taxPct}% incl.):`}
                 value={formatCOP(totals?.impoconsumo || totals?.tax || 0)}
               />
-              {totals?.totalDiscounts > 0 && (
-                <Line label="Descuentos:" value={`-${formatCOP(totals.totalDiscounts)}`} color="#dc2626" />
-              )}
               {order.tip > 0 && (
                 <Line label="Propina Voluntaria:" value={`+${formatCOP(order.tip)}`} />
               )}

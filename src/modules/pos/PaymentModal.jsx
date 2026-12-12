@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { formatCOP, parseCOP } from '../../utils/currency';
 import { useLoyaltyStore } from '../../store/loyaltyStore';
+import { usePosStore } from '../../store/posStore';
 
 const BASE_PAYMENT_METHODS = [
   { id: 'cash',      label: 'Efectivo',   icon: '💵' },
@@ -15,6 +16,10 @@ const BASE_PAYMENT_METHODS = [
 
 export default function PaymentModal({ totals, customerId, onClose, onConfirm }) {
   const { customers, settings, addCustomer } = useLoyaltyStore();
+  const config = usePosStore((s) => s.config);
+  const taxRate = config?.taxRate ?? 0.08;
+  const taxName = config?.taxName || 'Impoconsumo';
+  const taxPct  = Math.round(taxRate * 100);
   
   // Estado del cliente seleccionado (puede inicializarse con el que venía del pedido o cambiarse)
   const [selectedCustomerId, setSelectedCustomerId] = useState(customerId || null);
@@ -315,15 +320,25 @@ export default function PaymentModal({ totals, customerId, onClose, onConfirm })
 
           {/* ── RESUMEN DE TOTALES ── */}
           <div style={{ background: 'var(--bg-elevated)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
+            {totals.totalDiscounts > 0 && (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 8 }}>
+                  <span>Subtotal productos</span><span>{formatCOP(totals.grossTotal)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--red-400)', marginBottom: 8 }}>
+                  <span>Descuentos</span><span>- {formatCOP(totals.totalDiscounts)}</span>
+                </div>
+              </>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 8 }}>
-              <span>Venta neta</span><span>{formatCOP(totals.netTotal)}</span>
+              <span>Base sin impuesto</span><span>{formatCOP(totals.netTotal)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 8 }}>
-              <span>Impoconsumo (8%)</span><span>{formatCOP(totals.impoconsumo)}</span>
+              <span>{taxName} ({taxPct}% incl.)</span><span>{formatCOP(totals.impoconsumo)}</span>
             </div>
-            {totals.totalDiscounts > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--red-400)', marginBottom: 8 }}>
-                <span>Descuentos</span><span>- {formatCOP(totals.totalDiscounts)}</span>
+            {totals.tip > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--green-400)', marginBottom: 8 }}>
+                <span>Propina</span><span>+ {formatCOP(totals.tip)}</span>
               </div>
             )}
             <div style={{ height: 1, background: 'var(--border)', margin: '8px 0' }} />

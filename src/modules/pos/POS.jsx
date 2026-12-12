@@ -28,7 +28,7 @@ const ORDER_TYPES = [
 ];
 
 export default function POS() {
-  const { categories, products, modifiers, currentOrder, promotions, applyPromoToOrder, cashSession, fetchMenu } = usePosStore();
+  const { categories, products, modifiers, currentOrder, promotions, applyPromoToOrder, cashSession, fetchMenu, config } = usePosStore();
   const setOrderType  = usePosStore((s) => s.setOrderType);
   const setOrderMeta  = usePosStore((s) => s.setOrderMeta);
   const addItem       = usePosStore((s) => s.addItem);
@@ -120,9 +120,13 @@ export default function POS() {
     [products, activeCategory]
   );
 
+  const taxRate = config?.taxRate ?? 0.08;
+  const taxName = config?.taxName || 'Impoconsumo';
+  const taxPct  = Math.round(taxRate * 100);
+
   const totals = useMemo(
-    () => calcOrderTotals(currentOrder.items, currentOrder.tip),
-    [currentOrder.items, currentOrder.tip]
+    () => calcOrderTotals(currentOrder.items, currentOrder.tip, taxRate),
+    [currentOrder.items, currentOrder.tip, taxRate]
   );
 
   const handleProductClick = (product) => {
@@ -687,7 +691,7 @@ export default function POS() {
           <div style={{ padding: 'var(--space-4) var(--space-5)', borderTop: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                <span>Subtotal bruto</span>
+                <span>Subtotal productos</span>
                 <span>{formatCOP(totals.grossTotal)}</span>
               </div>
               {totals.totalDiscounts > 0 && (
@@ -697,11 +701,11 @@ export default function POS() {
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                <span>Venta neta</span>
+                <span>Base sin impuesto</span>
                 <span>{formatCOP(totals.netTotal)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                <span>Impoconsumo 8%</span>
+                <span>{taxName} ({taxPct}% incl.)</span>
                 <span>{formatCOP(totals.impoconsumo)}</span>
               </div>
               {currentOrder.tip > 0 && (

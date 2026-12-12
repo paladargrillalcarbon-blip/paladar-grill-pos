@@ -547,6 +547,9 @@ export default function Menu() {
                   placeholder="Ej: 22900"
                   required
                 />
+                <p className="text-xs text-muted mt-1">
+                  Precio final al público (ya incluye {config?.taxName || 'Impoconsumo'} {Math.round((config?.taxRate ?? 0.08) * 100)}%).
+                </p>
               </div>
               <div className="flex items-center gap-2 mt-2">
                 <input 

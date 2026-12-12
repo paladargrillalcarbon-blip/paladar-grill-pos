@@ -421,8 +421,8 @@ export const usePosStore = create(
         }),
 
       getOrderTotals: () => {
-        const { currentOrder } = get();
-        return calcOrderTotals(currentOrder.items, currentOrder.tip);
+        const { currentOrder, config } = get();
+        return calcOrderTotals(currentOrder.items, currentOrder.tip, config?.taxRate);
       },
 
       // Caja

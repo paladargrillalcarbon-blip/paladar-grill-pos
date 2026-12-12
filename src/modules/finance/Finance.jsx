@@ -3,6 +3,7 @@ import { TrendingUp, TrendingDown, DollarSign, ShoppingCart, Users, BarChart2 } 
 import { useOrdersStore } from '../../store/ordersStore';
 import { useStaffStore } from '../../store/staffStore';
 import { useSuppliersStore } from '../../store/suppliersStore';
+import { usePosStore } from '../../store/posStore';
 import { formatCOP } from '../../utils/currency';
 
 function StatCard({ title, value, icon: Icon, color = 'accent', subtitle }) {
@@ -26,6 +27,9 @@ export default function Finance() {
   const orders = useOrdersStore(s => s.orders);
   const { staff, payrollRecords } = useStaffStore();
   const { purchaseOrders } = useSuppliersStore();
+  const config = usePosStore(s => s.config);
+  const taxName = config?.taxName || 'Impoconsumo';
+  const taxPct  = Math.round((config?.taxRate ?? 0.08) * 100);
 
   // --- Período actual: mes en curso ---
   const now = new Date();
@@ -83,7 +87,7 @@ export default function Finance() {
       ['INGRESOS', ''],
       ['Ventas Brutas', totalRevenue],
       ['Descuentos / Promos', -totalDiscounts],
-      ['Impoconsumo 8%', -totalTax],
+      [`${taxName} ${taxPct}%`, -totalTax],
       ['Venta Neta', netRevenue],
       [],
       ['EGRESOS', ''],
@@ -170,7 +174,7 @@ export default function Finance() {
               <span className="text-danger font-bold">− {formatCOP(totalDiscounts)}</span>
             </div>
             <div className="flex justify-between text-sm py-2 border-b border-border/50">
-              <span className="text-muted">Impoconsumo 8%</span>
+              <span className="text-muted">{taxName} {taxPct}% (incluido)</span>
               <span className="text-danger font-bold">− {formatCOP(totalTax)}</span>
             </div>
             <div className="flex justify-between py-3 mt-1 border-t-2 border-border">
